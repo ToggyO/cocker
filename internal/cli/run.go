@@ -13,6 +13,15 @@ const (
 	// CmdRun is the name of the command that starts a process.
 	CmdRun = "run"
 
+	ArgConfig   = "config"
+	ArgRootFs   = "rootfs"
+	ArgHostname = "hostname"
+	ArgWorkDir  = "workdir"
+	ArgMemory   = "memory"
+	ArgCPUS     = "cpus"
+	ArgPids     = "pids"
+	ArgEnv      = "env"
+
 	// UnixExitCodeConventionMagicValue is the base value used for signal-based exit codes.
 	UnixExitCodeConventionMagicValue = 128
 	// SigIntExitCode is the exit code returned when execution is canceled.

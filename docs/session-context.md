@@ -7,7 +7,7 @@
 ## Current status
 
 - Репозиторий создан с нуля.
-- Базовый process runner завершён; в блоке конфигурации завершены Tasks 1–3, следующая — Task 4.
+- Базовый process runner завершён. В блоке конфигурации завершены Tasks 1–4, следующая — Task 5.
 - Product vision, architecture overview и lifecycle specification подготовлены.
 - ADR-0001 зафиксировал cgroup v2 как модель для MVP.
 - ADR-0002 зафиксировал запуск MVP от root с архитектурной подготовкой к rootless mode.
@@ -42,11 +42,13 @@
 
 ## Next step
 
-Следующая задача — Task 4: CLI overrides and merge. Рабочая ветка —
-`feature/change-002-container-config`. Явные CLI overrides объединяются с
-JSON до normalization. JSON pids имеет тип `*uint64`; `ParsePidsLimit`
-сохранён для строкового CLI-ввода. Финальный вызов `ContainerSpec.Validate()`
-подключается отдельно после merge/normalization в Task 5.
+Следующая задача — Task 5: Integrate configuration into `run`. Рабочая ветка —
+`feature/change-002-container-config`. В Task 4 приняты `ParseRunArgs` и
+`MergeJSONAndCLI`, тесты, vet, сборка и проверки форматирования прошли.
+`ParsePidsLimit` преобразует строковый CLI-ввод при merge, а JSON pids
+декодируется в `*uint64`. Подключить к `run` разбор CLI, чтение и декодирование
+JSON при заданном `--config`, merge, normalization и `ContainerSpec.Validate()`
+до вызова runner. Ошибка конфигурации должна останавливать запуск.
 
 Согласована foreground IO policy для Task 3: normalization устанавливает
 `IO.AttachStdin`, `IO.AttachStdout` и `IO.AttachStderr` в `true`, используя

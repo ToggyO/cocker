@@ -112,13 +112,25 @@ strict decoding, trailing input, defaults, paths, resource conversion,
 domain validation. `go test ./...`, `go vet ./...`, build, gofmt и
 `git diff --check` проходят. Privileged integration tests не требуются.
 
-## Task 4: CLI overrides and merge
+## Task 4: CLI overrides and merge — completed
 
 Представить optional CLI values и объединить их с JSON с приоритетом явно заданных CLI flags.
 
 Приёмка: отсутствующий flag не затирает JSON; явно переданный flag заменяет JSON; command arguments однозначно отделены от options; conflicts отклоняются до runtime.
 
 Проверка: unit tests merge precedence и CLI tests.
+
+Результат приёмки: `ParseRunArgs` сохраняет явные значения через
+`flag.FlagSet.Func`, собирает повторяемые `--env` в порядке ввода и отделяет
+команду с аргументами от опций. `MergeJSONAndCLI` применяет приоритет CLI до
+normalization. Команда и окружение заменяются целиком, лимиты объединяются
+по полям. Merge сохраняет оба входа при вызове, включая ошибку разбора
+`resources.pids`. Подключение к `run` входит в Task 5.
+
+`go test ./... -count=1`, `go vet ./...`, сборка `./cmd/cocker`,
+проверка `gofmt -l internal/cli internal/config` и `git diff HEAD --check`
+прошли. Unit tests покрывают приоритет и отсутствие overrides, пустой
+`rootfs`, частичные лимиты, сохранность входа и ошибки разбора.
 
 ## Task 5: Integrate configuration into `run`
 
