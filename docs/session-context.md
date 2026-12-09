@@ -7,7 +7,7 @@
 ## Current status
 
 - Репозиторий создан с нуля.
-- Базовый process runner завершён. В блоке конфигурации завершены Tasks 1–4, следующая — Task 5.
+- Базовый process runner завершён. В блоке конфигурации завершены Tasks 1–5. Milestone review change 002 пройден после исправления validation пустого executable.
 - Product vision, architecture overview и lifecycle specification подготовлены.
 - ADR-0001 зафиксировал cgroup v2 как модель для MVP.
 - ADR-0002 зафиксировал запуск MVP от root с архитектурной подготовкой к rootless mode.
@@ -42,20 +42,23 @@
 
 ## Next step
 
-Следующая задача — Task 5: Integrate configuration into `run`. Рабочая ветка —
-`feature/change-002-container-config`. В Task 4 приняты `ParseRunArgs` и
-`MergeJSONAndCLI`, тесты, vet, сборка и проверки форматирования прошли.
-`ParsePidsLimit` преобразует строковый CLI-ввод при merge, а JSON pids
-декодируется в `*uint64`. Подключить к `run` разбор CLI, чтение и декодирование
-JSON при заданном `--config`, merge, normalization и `ContainerSpec.Validate()`
-до вызова runner. Ошибка конфигурации должна останавливать запуск.
+Change 002 прошёл milestone review на ветке `feature/change-002-container-config`.
+Пустой executable отклоняется до runner. Результат и регрессионные проверки
+записаны в `docs/changes/002-container-config/tasks.md`. Следующий шаг —
+зафиксировать изменения блока в Git.
+
+Task 5 завершена: `run` разбирает CLI,
+читает JSON при заданном `--config`, применяет CLI overrides, нормализует и
+валидирует `ContainerSpec`. После успешной валидации CLI формирует
+`process.Request` из команды, аргументов и foreground stdio. Ошибки
+конфигурации останавливают запуск. Тесты, vet, сборка, gofmt и diff check
+прошли. Подробности зафиксированы в `docs/changes/002-container-config/tasks.md`.
 
 Согласована foreground IO policy для Task 3: normalization устанавливает
 `IO.AttachStdin`, `IO.AttachStdout` и `IO.AttachStderr` в `true`, используя
 потоки вызывающего CLI без PTY. Поле `IO` отсутствует в `config.Input` и JSON;
 пользовательские IO overrides и detached mode в текущий change не входят.
 
-Большое milestone review всего блока обязательно после Task 5. Отложены
-упрощение helpers проверки цифр и единый overflow sentinel между parser'ами.
+Отложены упрощение helpers проверки цифр и единый overflow sentinel между parser'ами.
 
 ## Open questions

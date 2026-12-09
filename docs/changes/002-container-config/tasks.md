@@ -132,14 +132,46 @@ normalization. Команда и окружение заменяются цел�
 прошли. Unit tests покрывают приоритет и отсутствие overrides, пустой
 `rootfs`, частичные лимиты, сохранность входа и ошибки разбора.
 
-## Task 5: Integrate configuration into `run`
+## Task 5: Integrate configuration into `run` — completed
 
 Подключить `decode → merge → normalize → validate` к команде `cocker run`.
 
-Приёмка: `run` передаёт runtime только валидированный `ContainerSpec`; invalid configuration не запускает process runner; CLI и JSON дают одинаковую domain model; существующие process runner tests проходят.
+Приёмка: CLI и JSON проходят общий путь объединения, нормализации и валидации.
+Только после успешного `ContainerSpec.Validate()` CLI формирует
+`process.Request` с командой и аргументами из `ContainerSpec.Command` и
+потоками foreground CLI. Ошибка конфигурации завершает `run` с кодом 1 до
+вызова runner. Эквивалентные CLI и JSON дают один и тот же наблюдаемый запрос
+на запуск. Существующие проверки process runner и кодов выхода проходят.
 
-Проверка: `gofmt`, `go test ./...`, `go vet ./...`.
+Результат приёмки: тесты подтверждают запуск из CLI и JSON, приоритет CLI,
+передачу команды, аргументов и stdio, отказ до вызова runner при ошибках
+конфигурации и сохранение поведения кодов выхода.
+`gofmt -l cmd internal`, `go test ./... -count=1`, `go vet ./...`,
+сборка `./cmd/cocker` и `git diff HEAD --check` прошли.
 
 ## Block completion review
 
 После Task 5 выполнить отдельное milestone review по `docs/development/feature-review.md`, обновить связанные architecture documents и `docs/session-context.md`, затем зафиксировать результат блока.
+
+Результат milestone review Tasks 1–5 — готово.
+
+| Критерий change 002 | Результат |
+|---|---|
+| Общий pipeline для CLI и JSON с приоритетом CLI | Подтверждён CLI-тестами и запуском собранного бинарника |
+| Числовые resource limits | Подтверждены тестами normalization, форматов и границ |
+| Strict JSON decoding | Подтверждён тестами и ручной проверкой неизвестного поля |
+| Ошибка конфигурации останавливает запуск до runner | Подтверждено CLI-тестами, включая пустое имя executable |
+| Domain независим от CLI, JSON и Linux APIs | Подтверждено импортами domain и направлением зависимостей |
+| Покрытие defaults, overrides, resource boundaries и env validation | Подтверждено unit tests |
+
+Замечание Major закрыто: `ContainerSpec.Validate()` отклоняет пустой список
+команд и пустое имя executable. Domain-тест проверяет ошибку поля `command`,
+а CLI-тест с `command: [""]` проверяет код 1 и отсутствие вызова runner.
+Пустые аргументы после имени executable допустимы.
+
+`go test ./... -count=1`, `go vet ./...`, сборка `./cmd/cocker`,
+`gofmt -l cmd internal` и `git diff develop --check` прошли. Ручная проверка
+собранного бинарника подтвердила одинаковые аргументы из CLI и JSON,
+CLI override команды и memory, отказ на неизвестном JSON-поле и ошибку
+валидации пустого executable после исправления. Privileged integration checks относятся к будущим
+изменениям rootfs, namespaces и cgroups.

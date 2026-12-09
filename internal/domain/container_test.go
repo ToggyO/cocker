@@ -254,6 +254,29 @@ func TestValidationErrorsError(t *testing.T) {
 	}
 }
 
+func TestValidationErrors_RootFSIsSetButCommandIsEmpty(t *testing.T) {
+	containerSpec := createContainerSpec(
+		"/root",
+		[]string{""},
+		"",
+		"/workingDir",
+		nil,
+		nil)
+
+	err := containerSpec.Validate()
+	assert.Error(t, err)
+
+	var validationErrors *domainErrors.ValidationErrors
+	require.ErrorAs(t, err, &validationErrors)
+
+	actualFieldNames := collectErrorFields(validationErrors)
+	expectedFields := map[string]struct{}{
+		"command": {},
+	}
+
+	assert.Equal(t, expectedFields, actualFieldNames)
+}
+
 func createValidContainerSpec() ContainerSpec {
 	return createContainerSpec("/", []string{"echo", "hello"}, "host", "/opt/workdir", nil, nil)
 }

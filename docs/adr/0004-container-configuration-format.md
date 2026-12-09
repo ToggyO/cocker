@@ -51,7 +51,7 @@ CLI-флаги и JSON не являются двумя разными runtime p
 ```text
 cocker run \
   --rootfs ./rootfs \
-  --memory 256M \
+  --memory 256MiB \
   --pids 64 \
   --env APP_ENV=dev \
   /bin/sh
@@ -111,7 +111,7 @@ Application layer
 
 Примеры validation rules:
 
-- rootfs должен быть указан и существовать;
+- rootfs должен быть указан, а его существование проверяется на этапе runtime setup;
 - command не может быть пустой;
 - memory limit должен иметь допустимый формат и не быть отрицательным;
 - pids limit должен быть положительным;

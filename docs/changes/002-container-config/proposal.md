@@ -2,7 +2,7 @@
 
 ## Статус
 
-In progress
+Completed
 
 ## Проблема
 

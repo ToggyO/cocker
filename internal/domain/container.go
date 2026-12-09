@@ -44,7 +44,7 @@ func (s ContainerSpec) Validate() error {
 		})
 	}
 
-	if len(s.Command) == 0 {
+	if len(s.Command) == 0 || s.Command[0] == "" {
 		addError(validationErrorsPtr, domainErrors.ValidationError{
 			Field:   "command",
 			Message: domainErrors.ValidationNotEmpty})

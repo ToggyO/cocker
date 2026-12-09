@@ -201,9 +201,9 @@ func TestNormalize_ZeroPidsRequiresValidation(t *testing.T) {
 }
 
 func TestNormalize_PreservesInputAndCopiesSlices(t *testing.T) {
-	input, err := DecodeJSON(strings.NewReader(jsonConfig))
+	input, err := DecodeJSON(strings.NewReader(JsonConfig))
 	require.NoError(t, err)
-	before, err := DecodeJSON(strings.NewReader(jsonConfig))
+	before, err := DecodeJSON(strings.NewReader(JsonConfig))
 	require.NoError(t, err)
 	spec, err := Normalize(input)
 	require.NoError(t, err)

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var jsonConfig = `{
+const JsonConfig = `{
   "rootfs": "./rootfs",
   "command": ["/bin/echo", "hello world", "$HOME"],
   "hostname": "cocker-dev",
@@ -105,12 +105,12 @@ func TestDecodeJSON_ValidConfiguration(t *testing.T) {
 	}{
 		{
 			name:     "valid single input object",
-			input:    jsonConfig,
+			input:    JsonConfig,
 			expected: expectedValidInput,
 		},
 		{
 			name: "single object with trailing whitespace",
-			input: jsonConfig + `
+			input: JsonConfig + `
 
 
 `,
@@ -199,7 +199,7 @@ func TestDecodeJSON_InvalidConfiguration(t *testing.T) {
 		},
 		{
 			name: "multiple input objects",
-			input: jsonConfig + `
+			input: JsonConfig + `
 {
 	"rootfs": "./rootfs"
 }`,

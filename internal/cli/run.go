@@ -6,6 +6,7 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/ToggyO/cocker/internal/config"
 	"github.com/ToggyO/cocker/internal/runtime/process"
 )
 
@@ -36,20 +37,47 @@ func Run(args []string, runner process.Runner) int {
 	}
 
 	if args[0] != CmdRun {
-		printError(fmt.Sprintf("cocker: unknown command %q", args[0]))
+		printError(fmt.Sprintf("cocker: unknown command %v", args[0]))
 		return 1
 	}
 
-	if len(args) == 1 {
-		printError("cocker: missing command to run")
-		printUsage()
+	runArgs, err := ParseRunArgs(args[1:])
+	if err != nil {
+		printError(fmt.Sprintf("cocker: parse run args error: %v", err))
+		return 1
+	}
+
+	var input config.Input
+	if runArgs.ConfigPath != nil {
+		input, err = readJSONConfig(*runArgs.ConfigPath)
+		if err != nil {
+			printError(fmt.Sprintf("cocker: %v", err))
+			return 1
+		}
+	}
+
+	input, err = config.MergeJSONAndCLI(input, runArgs.Overrides)
+	if err != nil {
+		printError(fmt.Sprintf("cocker: merge configuration error: %v", err))
+		return 1
+	}
+
+	spec, err := config.Normalize(input)
+	if err != nil {
+		printError(fmt.Sprintf("cocker: normalize configuration error: %v", err))
+		return 1
+	}
+
+	err = spec.Validate()
+	if err != nil {
+		printError(fmt.Sprintf("cocker: %v", err))
 		return 1
 	}
 
 	ctx := context.Background() //Заглушка
 	request := process.Request{
-		Command: args[1],
-		Args:    args[2:],
+		Command: spec.Command[0],
+		Args:    spec.Command[1:],
 
 		Stdin:  os.Stdin,
 		Stdout: os.Stdout,
@@ -57,6 +85,23 @@ func Run(args []string, runner process.Runner) int {
 	}
 
 	return handleRunCmd(ctx, request, runner)
+}
+
+func readJSONConfig(configPath string) (config.Input, error) {
+	file, err := os.Open(configPath)
+	if err != nil {
+		return config.Input{}, err
+	}
+	defer func() {
+		_ = file.Close()
+	}()
+
+	input, err := config.DecodeJSON(file)
+	if err != nil {
+		return config.Input{}, fmt.Errorf("read config %v: %w", configPath, err)
+	}
+
+	return input, nil
 }
 
 func handleRunCmd(ctx context.Context, request process.Request, runner process.Runner) int {
@@ -82,7 +127,8 @@ func handleRunCmd(ctx context.Context, request process.Request, runner process.R
 }
 
 func printUsage() {
-	_, _ = fmt.Fprintln(os.Stderr, "usage: cocker run <command> [args...]")
+	_, _ = fmt.Fprintln(os.Stderr, "usage: cocker run --rootfs <path> [options] [--] <command> [args...]")
+	_, _ = fmt.Fprintln(os.Stderr, "       cocker run --config <file> [--rootfs <path>] [options] [-- <command> [args...]]")
 }
 
 func printError(message string) {
