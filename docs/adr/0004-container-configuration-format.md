@@ -51,7 +51,7 @@ CLI-флаги и JSON не являются двумя разными runtime p
 ```text
 cocker run \
   --rootfs ./rootfs \
-  --memory 256M \
+  --memory 256MiB \
   --pids 64 \
   --env APP_ENV=dev \
   /bin/sh
@@ -64,17 +64,19 @@ cocker run \
   "rootfs": "./rootfs",
   "command": ["/bin/sh"],
   "hostname": "cocker-dev",
-  "env": {
-    "APP_ENV": "dev"
-  },
+  "env": [
+    {"name": "APP_ENV", "value": "dev"}
+  ],
   "resources": {
-    "memory": "256M",
+    "memory": "256MiB",
     "pids": 64
   }
 }
 ```
 
-Точная JSON schema будет описана отдельной спецификацией перед реализацией.
+Для MVP environment задаётся массивом объектов, а memory использует
+поддерживаемые binary units (`B`, `KiB`, `MiB`, `GiB`). Точная JSON schema и
+нормализация описываются в активной change перед реализацией decoder.
 
 ## Правила приоритетов
 
@@ -109,7 +111,7 @@ Application layer
 
 Примеры validation rules:
 
-- rootfs должен быть указан и существовать;
+- rootfs должен быть указан, а его существование проверяется на этапе runtime setup;
 - command не может быть пустой;
 - memory limit должен иметь допустимый формат и не быть отрицательным;
 - pids limit должен быть положительным;
