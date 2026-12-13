@@ -95,6 +95,9 @@ type IOSpec struct {
 
 Команда запускается напрямую, без shell. Если пользователь хочет shell expansion, он явно указывает `/bin/sh -c ...`.
 
+Первый элемент должен содержать непустое имя исполняемого файла. Пустая
+строка допустима в последующих элементах как аргумент команды.
+
 ## Необязательные поля и defaults
 
 ### `Hostname`
@@ -119,7 +122,13 @@ type IOSpec struct {
 
 ### `IO`
 
-Для обычного foreground `run` defaults должны подключать stdout и stderr к CLI. Поведение stdin и detached mode будет описано в CLI specification.
+Для foreground `run` normalization устанавливает `AttachStdin`, `AttachStdout`
+и `AttachStderr` в `true`: процесс получает stdin, stdout и stderr вызывающего
+CLI. Это соответствует текущему поведению process runner adapter.
+
+В MVP `IO` отсутствует во внешнем `config.Input` и JSON: policy фиксирована,
+пользовательских overrides нет. Подключение потоков не означает выделение PTY.
+Detached mode и пользовательские IO options требуют отдельной спецификации.
 
 ## Нормализация
 
@@ -134,6 +143,11 @@ type IOSpec struct {
 - command arguments сохранены без shell parsing.
 
 Нормализация не должна создавать Linux resources или менять состояние хоста.
+
+В change 002 CLI валидирует `ContainerSpec` и формирует из него
+`process.Request` с командой, аргументами и потоками foreground CLI.
+Применение rootfs, окружения, namespaces и лимитов относится к следующим
+изменениям runtime.
 
 ## Валидация
 
@@ -161,8 +175,11 @@ JSON является внешним форматом и может исполь
 {
   "rootfs": "./rootfs",
   "command": ["/bin/sh"],
+  "env": [
+    {"name": "APP_ENV", "value": "dev"}
+  ],
   "resources": {
-    "memory": "256M",
+    "memory": "256MiB",
     "pids": 64
   }
 }
