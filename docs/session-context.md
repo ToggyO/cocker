@@ -19,10 +19,9 @@
 - Архитектурный review завершён; end-to-end flow согласован и готов к декомпозиции changes.
 - Git flow зафиксирован в `docs/development/git-flow.md`: `master` — stable, `develop` — latest checked, рабочие ветки создаются от `develop`.
 - Реальная process структура уточнена: contract находится в `internal/runtime/process`, Linux implementation — в `internal/platform/linux/process/runner_linux.go`, composition root — в `cmd/cocker/main.go`.
-- Активный change — `docs/changes/002-container-config/`: Container Configuration and Domain Model.
-- Task 1 (`Domain types and invariants`) завершена: domain-модель, defaults, validation errors и тесты добавлены; formatting, tests и vet прошли.
-- Task 2 (`Resource value parsers`) завершена и принята после повторного review: исправлены parsing memory без суффикса и промежуточное переполнение CPU; boundary tests, formatting, tests, vet и build прошли.
-- Task 3 (`JSON decoding and normalization`) завершена и принята; коммит `e7b5eb8` (`feat: add JSON configuration decoding and normalization`). Реализованы `Input`, `DecodeJSON → Input` и отдельный `Normalize → ContainerSpec`, ошибки с сохранением причин и unit tests. Tests, vet, build, gofmt и diff check прошли. После review добавлены GoDoc-комментарии.
+- Change 002 влит в develop (`3b50518`). [Результаты задач и milestone review](changes/002-container-config/tasks.md).
+- Активный блок — [Change 003 — Metadata and Lifecycle Domain](changes/003-metadata-lifecycle/tasks.md).
+- Task 1 — completed на ветке `feature/change-003/task-1`. Приняты доменные типы, переходы и тесты. Все замечания закрыты. Тесты, vet, сборка, gofmt и diff check прошли.
 - Формат сопровождения зафиксирован: по умолчанию давать сигнатуры, цели, стартовые детали, assertions и команды проверки без полного листинга кода.
 - После завершения каждого связанного блока задач требуется отдельное большое milestone review до начала следующего блока.
 - Границы блоков определяет агент до реализации и явно фиксирует цель, задачи, критерий завершения, исключения и проверки.
@@ -42,23 +41,10 @@
 
 ## Next step
 
-Change 002 прошёл milestone review на ветке `feature/change-002-container-config`.
-Пустой executable отклоняется до runner. Результат и регрессионные проверки
-записаны в `docs/changes/002-container-config/tasks.md`. Следующий шаг —
-зафиксировать изменения блока в Git.
+Перед коммитом Task 1 обновить индекс Git. Затем оформить proposal и design
+Change 003 и согласовать оставшиеся задачи. Milestone review всего блока
+ещё не проводилось.
 
-Task 5 завершена: `run` разбирает CLI,
-читает JSON при заданном `--config`, применяет CLI overrides, нормализует и
-валидирует `ContainerSpec`. После успешной валидации CLI формирует
-`process.Request` из команды, аргументов и foreground stdio. Ошибки
-конфигурации останавливают запуск. Тесты, vet, сборка, gofmt и diff check
-прошли. Подробности зафиксированы в `docs/changes/002-container-config/tasks.md`.
-
-Согласована foreground IO policy для Task 3: normalization устанавливает
-`IO.AttachStdin`, `IO.AttachStdout` и `IO.AttachStderr` в `true`, используя
-потоки вызывающего CLI без PTY. Поле `IO` отсутствует в `config.Input` и JSON;
-пользовательские IO overrides и detached mode в текущий change не входят.
+## Отложенные вопросы Change 002
 
 Отложены упрощение helpers проверки цифр и единый overflow sentinel между parser'ами.
-
-## Open questions
