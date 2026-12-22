@@ -1,17 +1,10 @@
 package domain
 
 import (
-	"errors"
 	"time"
 
-	domainErrors "github.com/ToggyO/cocker/internal/domain/errors"
+	"github.com/ToggyO/cocker/internal/domain/errors"
 )
-
-// ErrExitCodeAndSignalMutuallyExclusive indicates that both an exit code and a signal were supplied.
-var ErrExitCodeAndSignalMutuallyExclusive = errors.New("exit code and signal are mutually exclusive")
-
-// ErrExitCodeOrSignalRequired indicates that neither an exit code nor a signal was supplied.
-var ErrExitCodeOrSignalRequired = errors.New("either exit code or signal is required")
 
 // StoredError captures the stage, category, and message of a failure for later inspection.
 type StoredError struct {
@@ -65,11 +58,11 @@ func (s ContainerState) RecordExit(
 	signal *int,
 ) (ContainerState, error) {
 	if exitCode == nil && signal == nil {
-		return s, ErrExitCodeOrSignalRequired
+		return s, domainErrors.ErrExitCodeOrSignalRequired
 	}
 
 	if exitCode != nil && signal != nil {
-		return s, ErrExitCodeAndSignalMutuallyExclusive
+		return s, domainErrors.ErrExitCodeAndSignalMutuallyExclusive
 	}
 
 	newState, err := s.transition(StatusStopped, now)
@@ -114,6 +107,33 @@ func (s ContainerState) Fail(
 	}
 
 	return newState, nil
+}
+
+// Validate checks that the state is a consistent lifecycle snapshot.
+func (s ContainerState) Validate() error {
+	if !s.Status.IsValid() {
+		return domainErrors.ErrInvalidStatus
+	}
+
+	if s.UpdatedAt.IsZero() {
+		return domainErrors.ErrUpdateTimeRequired
+	}
+
+	if s.ExitCode != nil && s.Signal != nil {
+		return domainErrors.ErrExitCodeAndSignalMutuallyExclusive
+	}
+
+	if s.Status == StatusStopped &&
+		s.ExitCode == nil &&
+		s.Signal == nil {
+		return domainErrors.ErrExitCodeOrSignalRequired
+	}
+
+	if s.Status == StatusFailed && s.LastError == nil {
+		return domainErrors.ErrFailureDiagnosticsRequired
+	}
+
+	return nil
 }
 
 // transition returns a copy with only Status and UpdatedAt changed on success.

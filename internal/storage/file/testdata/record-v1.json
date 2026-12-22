@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "id": "container-20261222-a2b3c5d1",
+    "spec": {
+      "rootfs": "/rootfs",
+      "command": ["/bin/sh", "-c", "exit 0"],
+      "hostname": "demo",
+      "working_dir": "/work",
+      "env": [
+        {"name": "A", "value": "1"},
+        {"name": "B", "value": "2"}
+      ],
+      "resources": {
+        "memory_bytes": 4096,
+        "cpu_quota": {"quota": 50000, "period": 100000},
+        "pids_limit": 32
+      },
+      "namespaces": {
+        "pid": true,
+        "mount": true,
+        "uts": true,
+        "ipc": true,
+        "network": false,
+        "user": false
+      },
+      "io": {
+        "attach_stdin": false,
+        "attach_stdout": true,
+        "attach_stderr": true
+      }
+    },
+    "host_pid": 1337,
+    "cgroup_path": "/cgroup",
+    "state_dir": "/stateDir",
+    "stdout_log_path": "/stdoutLog",
+    "stderr_log_path": "/stderrLog",
+    "created_at": "2026-12-22T10:00:00.123456789Z",
+    "started_at": "2026-12-22T10:00:01.123456789Z",
+    "finished_at": "2026-12-22T10:00:02.123456789Z"
+  },
+  "state": {
+    "status": "stopped",
+    "exit_code": 0,
+    "signal": null,
+    "stop_reason": "requested",
+    "last_error": null,
+    "cleanup_error": null,
+    "updated_at": "2026-12-22T10:00:02.123456789Z"
+  }
+}

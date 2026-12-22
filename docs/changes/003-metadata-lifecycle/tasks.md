@@ -116,9 +116,29 @@ Privileged integration tests для Task 2 не требуются.
 
 ### Результат
 
-Промежуточный результат от 2026-12-22. В `Create` и `Get` подключены отдельные
-DTO схемы 2 и ручное преобразование вложенных полей. Тесты сверяют JSON
-с независимым образцом, проверяют цикл записи и чтения, диагностику ошибок,
-отсутствующую запись, неверный ID, повреждённые данные и версии 1 и 99.
-`go test ./... -count=1`, `go vet ./...` и `go build -o /dev/null ./cmd/cocker` прошли.
-Task 2 остаётся открытой до завершения остальных операций и ревью.
+Промежуточная подзадача `ContainerRecord validation + schema v1 +
+NewRepository/Create/Get` завершена и принята 2026-12-22. В domain правила
+распределены между `ContainerMetadata.Validate`, `ContainerState.Validate` и
+делегирующим `ContainerRecord.Validate`. Файловый адаптер использует отдельные
+DTO схемы 1 и ручное преобразование вложенных полей.
+
+`NewRepository` создаёт отсутствующие state directories, повторно открывает
+существующее хранилище и отклоняет обычный файл или symlink вместо директории.
+`Create` проверяет и кодирует record до изменения filesystem. `Get` валидирует
+ID, открывает запись через `os.OpenInRoot`, проверяет schema version, domain
+инварианты и совпадение ID с каталогом. Filesystem errors сохраняют причины.
+
+Тесты проверяют schema snapshot, round-trip, duplicate и missing records,
+invalid ID, повреждённый JSON, отсутствующую и неподдерживаемую schema version,
+нарушенные domain invariants, mismatched ID, symlink escape, повторное открытие,
+права не шире `0700/0600` и отсутствие filesystem mutation при ошибке encode.
+
+Проверки подзадачи: `go test ./internal/domain ./internal/storage/file -count=1`,
+`go vet ./internal/domain ./internal/storage/file`,
+`GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/cocker`,
+`gofmt -l internal/domain internal/storage/file` и `git diff HEAD --check` прошли.
+Полный `go test ./...` на macOS ограничен известными platform issues в
+`cmd/cocker` и `TestNormalize_RootFSError`; domain и storage пакеты проходят.
+
+Task 2 остаётся открытой: далее требуются atomic write и cleanup, затем
+`Update`, `List` и `Delete`.

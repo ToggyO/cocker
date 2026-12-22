@@ -2,7 +2,7 @@ package file_storage
 
 import "time"
 
-const currentSchemaVersion = 2
+const currentSchemaVersion = 1
 
 // recordEnvelope defines the on-disk schema independently of domain field names.
 type recordEnvelope struct {

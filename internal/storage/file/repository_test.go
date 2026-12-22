@@ -3,6 +3,7 @@ package file_storage
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,103 +14,127 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRepositoryRecordSchema(t *testing.T) {
-	r := prepareRepository(t)
-	record := prepareRecord(t, nil)
-	created := time.Date(2026, 12, 22, 10, 0, 0, 123456789, time.UTC)
-	started, finished := created.Add(time.Second), created.Add(2*time.Second)
-	m := &record.Metadata
-	m.CreatedAt, m.StartedAt, m.FinishedAt = created, &started, &finished
-	m.Spec.Env = domain.EnvVars{{Name: "A", Value: "1"}, {Name: "B", Value: "2"}}
-	memory, pids := uint64(4096), uint64(32)
-	m.Spec.Resources = domain.ResourceSpec{MemoryBytes: &memory, PidsLimit: &pids, CPUQuota: &domain.CPUQuota{Quota: 50000, Period: 100000}}
-	m.Spec.IO.AttachStdin = false
-	m.Spec.Namespaces.Network = false
-	exit := 0
-	record.State = domain.ContainerState{Status: domain.StatusStopped, ExitCode: &exit, StopReason: "requested", UpdatedAt: finished}
-	createValidRecord(t, r, &record)
-	data, err := os.ReadFile(filepath.Join(r.containersDir, m.ID.String(), "record.json"))
-	require.NoError(t, err)
-	require.JSONEq(t, `{
- "schema_version":2,
- "metadata":{
- "id":"container-20261222-a2b3c5d1","host_pid":1337,"cgroup_path":"/cgroup","state_dir":"/stateDir",
- "stdout_log_path":"/stdoutLog","stderr_log_path":"/stderrLog",
- "created_at":"2026-12-22T10:00:00.123456789Z","started_at":"2026-12-22T10:00:01.123456789Z",
- "finished_at":"2026-12-22T10:00:02.123456789Z",
- "spec":{"rootfs":"/rootfs","command":["/bin/sh","-c","exit 0"],"hostname":"demo","working_dir":"/work",
- "env":[{"name":"A","value":"1"},{"name":"B","value":"2"}],
- "resources":{"memory_bytes":4096,"pids_limit":32,"cpu_quota":{"quota":50000,"period":100000}},
- "namespaces":{"pid":true,"mount":true,"uts":true,"ipc":true,"network":false,"user":false},
- "io":{"attach_stdin":false,"attach_stdout":true,"attach_stderr":true}}},
- "state":{"status":"stopped","exit_code":0,"signal":null,"stop_reason":"requested",
- "last_error":null,"cleanup_error":null,"updated_at":"2026-12-22T10:00:02.123456789Z"}
- }`, string(data))
-}
+const stateDirName = "state-dir"
 
-func TestRepositoryFailureDiagnostics(t *testing.T) {
-	record := prepareRecord(t, nil)
+func TestRepository_CreateGetRoundTrip(t *testing.T) {
+	repository := prepareRepository(t)
+	record := prepareRecord(t)
 	record.Metadata.Spec.Env = domain.EnvVars{}
 	record.State.Status = domain.StatusFailed
 	record.State.LastError = &domain.StoredError{Stage: "start", Kind: "exec", Message: "missing"}
 	record.State.CleanupError = &domain.StoredError{Stage: "cleanup", Kind: "mount", Message: "busy"}
-	createValidRecord(t, prepareRepository(t), &record)
+
+	err := repository.Create(t.Context(), record)
+	require.NoError(t, err)
+
+	actual, err := repository.Get(t.Context(), record.Metadata.ID)
+	require.NoError(t, err)
+	assertContainerRecordsEqual(t, &record, &actual)
 }
 
-func TestRepositoryGetInvalidRecord(t *testing.T) {
-	r := prepareRepository(t)
-	record := prepareRecord(t, nil)
-	id := record.Metadata.ID
-	_, err := r.Get(t.Context(), id)
-	require.ErrorIs(t, err, domainErrors.ErrNotFound)
-	createValidRecord(t, r, &record)
-	path := filepath.Join(r.containersDir, id.String(), recordFileName)
-	invalid := func(change func(*recordEnvelope)) string {
-		e := envelopeFromDomain(record)
-		change(&e)
-		data, err := json.Marshal(e)
-		require.NoError(t, err)
-		return string(data)
-	}
-	for _, tc := range []struct {
-		name, data string
-		want       error
-	}{
-		{"syntax", "{", domainErrors.ErrCorruptRecord},
-		{"missing version", "{}", domainErrors.ErrCorruptRecord},
-		{"legacy", `{"schema_version":1,"metadata":{"HostPID":42}}`, domainErrors.ErrUnknownSchema},
-		{"future", `{"schema_version":99,"metadata":false}`, domainErrors.ErrUnknownSchema},
-		{"incomplete", `{"schema_version":2}`, domainErrors.ErrCorruptRecord},
-		{"wrong ID", invalid(func(e *recordEnvelope) { e.Metadata.ID = "other" }), domainErrors.ErrCorruptRecord},
-		{"invalid spec", invalid(func(e *recordEnvelope) { e.Metadata.Spec.Command = nil }), domainErrors.ErrCorruptRecord},
-		{"invalid status", invalid(func(e *recordEnvelope) { e.State.Status = "bad" }), domainErrors.ErrCorruptRecord},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.NoError(t, os.WriteFile(path, []byte(tc.data), AllowedFileMode))
-			got, err := r.Get(t.Context(), id)
-			require.ErrorIs(t, err, tc.want)
-			require.Zero(t, got)
-		})
-	}
-}
-
-func TestFileStorageRepository_Create_SecondCallOnSameContainerIDReturnsError(t *testing.T) {
+func TestRepository_CreateWritesSchemaV1(t *testing.T) {
 	repository := prepareRepository(t)
-	record := prepareRecord(t, nil)
+	record := prepareSchemaRecord(t)
 
-	createValidRecord(t, repository, &record)
+	err := repository.Create(t.Context(), record)
+	require.NoError(t, err)
 
-	err := repository.Create(context.Background(), record)
+	actual, err := os.ReadFile(recordPath(repository, record.Metadata.ID))
+	require.NoError(t, err)
+	expected, err := os.ReadFile(filepath.Join("testdata", "record-v1.json"))
+	require.NoError(t, err)
+	require.JSONEq(t, string(expected), string(actual))
+}
+
+func TestRepository_GetMissingRecord(t *testing.T) {
+	repository := prepareRepository(t)
+
+	actual, err := repository.Get(t.Context(), "missing")
+
+	require.ErrorIs(t, err, domainErrors.ErrNotFound)
+	require.Zero(t, actual)
+}
+
+func TestRepository_GetRejectsMalformedJSON(t *testing.T) {
+	repository, id := repositoryWithRecord(t)
+	overwriteRecord(t, repository, id, []byte("{"))
+
+	actual, err := repository.Get(t.Context(), id)
+
+	require.ErrorIs(t, err, domainErrors.ErrCorruptRecord)
+	require.Zero(t, actual)
+}
+
+func TestRepository_GetRejectsMissingSchemaVersion(t *testing.T) {
+	repository, id := repositoryWithRecord(t)
+	overwriteRecord(t, repository, id, []byte(`{}`))
+
+	actual, err := repository.Get(t.Context(), id)
+
+	require.ErrorIs(t, err, domainErrors.ErrCorruptRecord)
+	require.Zero(t, actual)
+}
+
+func TestRepository_GetRejectsUnsupportedSchemaVersion(t *testing.T) {
+	repository, id := repositoryWithRecord(t)
+	overwriteRecord(t, repository, id, []byte(`{"schema_version":2}`))
+
+	actual, err := repository.Get(t.Context(), id)
+
+	require.ErrorIs(t, err, domainErrors.ErrUnknownSchema)
+	require.Zero(t, actual)
+}
+
+func TestRepository_GetRejectsIncompleteRecord(t *testing.T) {
+	repository, id := repositoryWithRecord(t)
+	overwriteRecord(t, repository, id, []byte(`{"schema_version":1}`))
+
+	actual, err := repository.Get(t.Context(), id)
+
+	require.ErrorIs(t, err, domainErrors.ErrCorruptRecord)
+	require.Zero(t, actual)
+}
+
+func TestRepository_GetRejectsInvalidDomainRecord(t *testing.T) {
+	repository, id := repositoryWithRecord(t)
+	envelope := envelopeFromDomain(prepareRecord(t))
+	envelope.State.Status = "unknown"
+	overwriteRecord(t, repository, id, marshalEnvelope(t, envelope))
+
+	actual, err := repository.Get(t.Context(), id)
+
+	require.ErrorIs(t, err, domainErrors.ErrCorruptRecord)
+	require.Zero(t, actual)
+}
+
+func TestRepository_GetRejectsMismatchedID(t *testing.T) {
+	repository, id := repositoryWithRecord(t)
+	envelope := envelopeFromDomain(prepareRecord(t))
+	envelope.Metadata.ID = "other"
+	overwriteRecord(t, repository, id, marshalEnvelope(t, envelope))
+
+	actual, err := repository.Get(t.Context(), id)
+
+	require.ErrorIs(t, err, domainErrors.ErrCorruptRecord)
+	require.Zero(t, actual)
+}
+
+func TestRepository_CreateRejectsDuplicateRecord(t *testing.T) {
+	repository := prepareRepository(t)
+	record := prepareRecord(t)
+
+	err := repository.Create(t.Context(), record)
+	require.NoError(t, err)
+
+	err = repository.Create(context.Background(), record)
 	require.ErrorIs(t, err, domainErrors.ErrAlreadyExists)
 }
 
-func TestFileStorageRepository_Create_ContextError(t *testing.T) {
+func TestRepository_CreateReturnsContextError(t *testing.T) {
 	repository := prepareRepository(t)
-	record := prepareRecord(t, nil)
+	record := prepareRecord(t)
 
-	createValidRecord(t, repository, &record)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Microsecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Microsecond)
 	defer cancel()
 
 	<-ctx.Done()
@@ -121,56 +146,241 @@ func TestFileStorageRepository_Create_ContextError(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
-func TestFileStorageRepository_Create_InvalidContainerId(t *testing.T) {
-	id := domain.ContainerID("454../344")
-	record := prepareRecord(t, &id)
+func TestRepository_CreateRejectsInvalidID(t *testing.T) {
+	record := prepareRecord(t)
+	record.Metadata.ID = "454../344"
 	repository := prepareRepository(t)
 
-	err := repository.Create(context.Background(), record)
+	err := repository.Create(t.Context(), record)
 	require.Error(t, err)
 	var storageError *domainErrors.StorageError
 	require.ErrorAs(t, err, &storageError)
 	require.ErrorIs(t, err, domainErrors.ErrInvalidID)
 }
 
-func createValidRecord(t *testing.T, repository *Repository, record *domain.ContainerRecord) {
+func TestRepository_GetRejectsInvalidID(t *testing.T) {
+	record := prepareRecord(t)
+	record.Metadata.ID = "454../344"
+	repository := prepareRepository(t)
+
+	_, err := repository.Get(t.Context(), record.Metadata.ID)
+	require.Error(t, err)
+	var storageError *domainErrors.StorageError
+	require.ErrorAs(t, err, &storageError)
+	require.ErrorIs(t, err, domainErrors.ErrInvalidID)
+}
+
+func TestRepository_NewRepository_CreateStateDirIfNotExists(t *testing.T) {
+	tempDir := t.TempDir()
+	stateDirPath := filepath.Join(tempDir, stateDirName)
+
+	repository, err := NewRepository(stateDirPath)
+	require.NoError(t, err)
+	require.NotNil(t, repository)
+
+	info, err := os.Lstat(stateDirPath)
+	require.NoError(t, err)
+	require.True(t, info.IsDir())
+
+	info, err = os.Lstat(filepath.Join(stateDirPath, containersDirName))
+	require.NoError(t, err)
+	require.True(t, info.IsDir())
+}
+
+func TestRepository_NewRepository_ReopensExistingRepository(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), stateDirName)
+
+	first, err := NewRepository(stateDir)
+	require.NoError(t, err)
+
+	second, err := NewRepository(stateDir)
+	require.NoError(t, err)
+
+	require.Equal(t, first.containersDir, second.containersDir)
+}
+
+func TestRepository_NewRepository_ErrorIfContainersDirIsRegularFile(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), stateDirName)
+	require.NoError(t, os.Mkdir(stateDir, AllowedDirMode))
+
+	containersPath := filepath.Join(stateDir, containersDirName)
+	require.NoError(t, os.WriteFile(
+		containersPath,
+		nil,
+		AllowedFileMode,
+	))
+
+	repository, err := NewRepository(stateDir)
+
+	require.Nil(t, repository)
+	require.Error(t, err)
+
+	var storageError *domainErrors.StorageError
+	require.ErrorAs(t, err, &storageError)
+}
+
+func TestRepository_GetRejectsSymlinkOutsideContainersDirectory(t *testing.T) {
+	tempDir := t.TempDir()
+	stateDir := filepath.Join(tempDir, stateDirName)
+	repository, err := NewRepository(stateDir)
+	require.NoError(t, err)
+
+	record := prepareRecord(t)
+
+	outsideDir := filepath.Join(tempDir, "outside")
+	require.NoError(t, os.Mkdir(outsideDir, AllowedDirMode))
+
+	data := marshalEnvelope(t, envelopeFromDomain(record))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(outsideDir, recordFileName),
+		data,
+		AllowedFileMode,
+	))
+
+	containerLink := filepath.Join(
+		repository.containersDir,
+		record.Metadata.ID.String(),
+	)
+	require.NoError(t, os.Symlink(outsideDir, containerLink))
+
+	actual, err := repository.Get(t.Context(), record.Metadata.ID)
+
+	require.Zero(t, actual)
+	require.Error(t, err)
+
+	var storageError *domainErrors.StorageError
+	require.ErrorAs(t, err, &storageError)
+}
+
+func TestRepository_CreatesPathsWithRestrictedPermissions(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), stateDirName)
+	repository, err := NewRepository(stateDir)
+	require.NoError(t, err)
+
+	record := prepareRecord(t)
+	require.NoError(t, repository.Create(t.Context(), record))
+
+	requireModeDoesNotExceed(t, stateDir, AllowedDirMode)
+	requireModeDoesNotExceed(t, repository.containersDir, AllowedDirMode)
+	requireModeDoesNotExceed(
+		t,
+		filepath.Join(repository.containersDir, record.Metadata.ID.String()),
+		AllowedDirMode,
+	)
+	requireModeDoesNotExceed(t, recordPath(repository, record.Metadata.ID), AllowedFileMode)
+}
+
+func TestRepository_CreateDoesNotChangeFilesystemOnEncodeError(t *testing.T) {
+	repository := prepareRepository(t)
+	record := prepareRecord(t)
+	record.Metadata.CreatedAt = time.Date(
+		10000, time.January, 1,
+		0, 0, 0, 0, time.UTC,
+	)
+
+	err := repository.Create(t.Context(), record)
+
+	require.Error(t, err)
+
+	containerDir := filepath.Join(
+		repository.containersDir,
+		record.Metadata.ID.String(),
+	)
+	_, statErr := os.Lstat(containerDir)
+	require.ErrorIs(t, statErr, fs.ErrNotExist)
+}
+
+func repositoryWithRecord(t *testing.T) (*Repository, domain.ContainerID) {
 	t.Helper()
 
-	err := repository.Create(context.Background(), *record)
+	repository := prepareRepository(t)
+	record := prepareRecord(t)
+	err := repository.Create(t.Context(), record)
 	require.NoError(t, err)
 
-	expectedRecordPath := filepath.Join(repository.containersDir, record.Metadata.ID.String(), recordFileName)
-	require.FileExists(t, expectedRecordPath)
+	return repository, record.Metadata.ID
+}
 
-	actualRecord, err := repository.Get(t.Context(), record.Metadata.ID)
+func overwriteRecord(t *testing.T, repository *Repository, id domain.ContainerID, data []byte) {
+	t.Helper()
+
+	require.NoError(t, os.WriteFile(recordPath(repository, id), data, AllowedFileMode))
+}
+
+func marshalEnvelope(t *testing.T, envelope recordEnvelope) []byte {
+	t.Helper()
+
+	data, err := json.Marshal(envelope)
 	require.NoError(t, err)
 
-	assertContainerRecordsEqual(t, record, &actualRecord)
+	return data
+}
+
+func recordPath(repository *Repository, id domain.ContainerID) string {
+	return filepath.Join(repository.containersDir, id.String(), recordFileName)
+}
+
+func requireModeDoesNotExceed(t *testing.T, path string, allowed fs.FileMode) {
+	t.Helper()
+
+	info, err := os.Lstat(path)
+	require.NoError(t, err)
+	require.Zero(t, info.Mode().Perm()&^allowed)
+}
+
+func prepareSchemaRecord(t *testing.T) domain.ContainerRecord {
+	t.Helper()
+
+	record := prepareRecord(t)
+	created := time.Date(2026, 12, 22, 10, 0, 0, 123456789, time.UTC)
+	started := created.Add(time.Second)
+	finished := created.Add(2 * time.Second)
+	memory := uint64(4096)
+	pids := uint64(32)
+	exitCode := 0
+
+	record.Metadata.CreatedAt = created
+	record.Metadata.StartedAt = &started
+	record.Metadata.FinishedAt = &finished
+	record.Metadata.Spec.Env = domain.EnvVars{
+		{Name: "A", Value: "1"},
+		{Name: "B", Value: "2"},
+	}
+	record.Metadata.Spec.Resources = domain.ResourceSpec{
+		MemoryBytes: &memory,
+		PidsLimit:   &pids,
+		CPUQuota:    &domain.CPUQuota{Quota: 50000, Period: 100000},
+	}
+	record.Metadata.Spec.IO.AttachStdin = false
+	record.Metadata.Spec.Namespaces.Network = false
+	record.State = domain.ContainerState{
+		Status:     domain.StatusStopped,
+		ExitCode:   &exitCode,
+		StopReason: "requested",
+		UpdatedAt:  finished,
+	}
+
+	return record
 }
 
 func prepareRepository(t *testing.T) *Repository {
 	t.Helper()
 
-	tempDir := t.TempDir()
-
-	repository, err := NewRepository(tempDir)
+	repository, err := NewRepository(t.TempDir())
 	require.NoError(t, err)
 
 	return repository
 }
 
-func prepareRecord(t *testing.T, containerId *domain.ContainerID) domain.ContainerRecord {
+func prepareRecord(t *testing.T) domain.ContainerRecord {
 	t.Helper()
 
-	if containerId == nil {
-		id, err := domain.NewContainerID("container-20261222-a2b3c5d1")
-		require.NoError(t, err)
-		containerId = &id
-	}
+	id, err := domain.NewContainerID("container-20261222-a2b3c5d1")
+	require.NoError(t, err)
 
 	return domain.ContainerRecord{
 		Metadata: domain.ContainerMetadata{
-			ID: *containerId,
+			ID: id,
 			Spec: domain.ContainerSpec{
 				RootFS: "/rootfs", Command: []string{"/bin/sh", "-c", "exit 0"},
 				Hostname: "demo", WorkingDir: "/work",

@@ -13,13 +13,13 @@ var (
 	ErrUnknownSchema = errors.New("unknown container record schema")
 )
 
-// TODO: add descr
+// StorageError adds storage operation context while preserving the original cause.
 type StorageError struct {
 	message string
 	err     error
 }
 
-// TODO: add descr
+// NewStorageError creates a storage error with message and an optional cause.
 func NewStorageError(message string, cause error) *StorageError {
 	return &StorageError{
 		message: message,

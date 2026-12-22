@@ -203,7 +203,7 @@ func TestContainerState_RecordExit(t *testing.T) {
 			from: ContainerState{Status: StatusRunning, StopReason: "SIGTERM"},
 			to:   ContainerState{Status: StatusStopped, ExitCode: ptr.To(0), Signal: ptr.To(15), UpdatedAt: time.Now()},
 			expectedErr: func(t *testing.T, err error) {
-				require.ErrorIs(t, err, ErrExitCodeAndSignalMutuallyExclusive)
+				require.ErrorIs(t, err, domainErrors.ErrExitCodeAndSignalMutuallyExclusive)
 			},
 		},
 		{
@@ -211,7 +211,7 @@ func TestContainerState_RecordExit(t *testing.T) {
 			from: ContainerState{Status: StatusRunning, StopReason: "SIGTERM"},
 			to:   ContainerState{Status: StatusStopped, UpdatedAt: time.Now()},
 			expectedErr: func(t *testing.T, err error) {
-				require.ErrorIs(t, err, ErrExitCodeOrSignalRequired)
+				require.ErrorIs(t, err, domainErrors.ErrExitCodeOrSignalRequired)
 			},
 		},
 		{
@@ -351,6 +351,82 @@ func TestContainerState_Fail_CopiesCleanupError(t *testing.T) {
 
 	cleanup.Message = "changed"
 	require.Equal(t, &want, state.CleanupError)
+}
+
+func TestContainerState_ValidateCreatedState(t *testing.T) {
+	state := validContainerState()
+
+	require.NoError(t, state.Validate())
+}
+
+func TestContainerState_ValidateStoppedStateWithExitCode(t *testing.T) {
+	state := validContainerState()
+	state.Status = StatusStopped
+	state.ExitCode = ptr.To(0)
+
+	require.NoError(t, state.Validate())
+}
+
+func TestContainerState_ValidateFailedStateWithDiagnostics(t *testing.T) {
+	state := validContainerState()
+	state.Status = StatusFailed
+	state.LastError = &StoredError{Message: "start failed"}
+
+	require.NoError(t, state.Validate())
+}
+
+func TestContainerState_ValidateRejectsUnknownStatus(t *testing.T) {
+	state := validContainerState()
+	state.Status = "unknown"
+
+	err := state.Validate()
+
+	require.ErrorIs(t, err, domainErrors.ErrInvalidStatus)
+}
+
+func TestContainerState_ValidateRejectsMissingUpdateTime(t *testing.T) {
+	state := validContainerState()
+	state.UpdatedAt = time.Time{}
+
+	err := state.Validate()
+
+	require.ErrorIs(t, err, domainErrors.ErrUpdateTimeRequired)
+}
+
+func TestContainerState_ValidateRejectsExitCodeAndSignal(t *testing.T) {
+	state := validContainerState()
+	state.Status = StatusStopped
+	state.ExitCode = ptr.To(0)
+	state.Signal = ptr.To(15)
+
+	err := state.Validate()
+
+	require.ErrorIs(t, err, domainErrors.ErrExitCodeAndSignalMutuallyExclusive)
+}
+
+func TestContainerState_ValidateRejectsStoppedStateWithoutResult(t *testing.T) {
+	state := validContainerState()
+	state.Status = StatusStopped
+
+	err := state.Validate()
+
+	require.ErrorIs(t, err, domainErrors.ErrExitCodeOrSignalRequired)
+}
+
+func TestContainerState_ValidateRejectsFailedStateWithoutDiagnostics(t *testing.T) {
+	state := validContainerState()
+	state.Status = StatusFailed
+
+	err := state.Validate()
+
+	require.ErrorIs(t, err, domainErrors.ErrFailureDiagnosticsRequired)
+}
+
+func validContainerState() ContainerState {
+	return ContainerState{
+		Status:    StatusCreated,
+		UpdatedAt: time.Unix(100, 0),
+	}
 }
 
 func buildAssertTransitionErrorFunc(from Status, to Status) func(t *testing.T, err error) {
