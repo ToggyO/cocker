@@ -45,3 +45,80 @@ Task 1 принята после повторного ревью. Все зам�
 `go build -o /dev/null ./cmd/cocker`, `gofmt -l internal/domain` и
 `git diff HEAD --check`. Привилегированные проверки не требуются.
 Milestone review Change 003 остаётся отдельным этапом.
+
+## Task 2 — File metadata repository — in progress
+
+### Цель и предусловия
+
+Сохранить `ContainerRecord` в файловом state directory через отдельный
+repository contract. Задача использует domain-типы из Task 1 и требования
+документов [metadata storage](../../architecture/metadata-storage.md),
+[state timing](../../architecture/state-timing.md) и ADR-0005.
+
+### Компоненты и термины
+
+- `ContainerRepository` — application-facing контракт CRUD и list без
+  filesystem details.
+- `ContainerID` — валидируемый ключ контейнера, который не может выйти за
+  пределы `containers/<id>`.
+- `record envelope` — JSON-объект со `schema_version`, `metadata` и `state`.
+- `atomic replace` — запись временного файла в том же каталоге и замена через
+  `rename`, чтобы текущий record не стал частичным JSON.
+- `corrupt record` — существующий файл, который нельзя декодировать или
+  проверить по schema version.
+
+### Предусловия
+
+- Task 1 принята;
+- proposal и design Change 003 согласованы;
+- repository получает state directory явно, без hardcoded production path.
+
+### Изменяемые компоненты
+
+- `internal/domain` для `ContainerID` и моделей записи;
+- `internal/app/storage` для контракта `ContainerRepository` на стороне потребителя;
+- `internal/storage/file` для файловой реализации и констант прав доступа;
+- unit tests storage;
+- этот task result и `docs/session-context.md` после завершения.
+
+### Критерии приёмки
+
+- round-trip сохраняет и возвращает metadata/state без потери значений;
+- duplicate create, missing get/update/delete и invalid ID возвращают
+  различимые ошибки;
+- schema version записывается и проверяется при чтении;
+- corrupted JSON и unknown version не интерпретируются как пустой record;
+- list возвращает записи в детерминированном порядке и не скрывает corruption;
+- update заменяет запись атомарно на уровне наблюдаемого результата;
+- repository не содержит Linux system calls и не знает default state path;
+- tests используют `t.TempDir()`.
+
+### Способ проверки
+
+```text
+gofmt -w <изменённые Go-файлы>
+go test ./... -count=1
+go vet ./...
+go build -o /dev/null ./cmd/cocker
+git diff HEAD --check
+```
+
+Privileged integration tests для Task 2 не требуются.
+
+### Вопросы для code review
+
+- Проверяется ли ID до любой операции с filesystem path?
+- Сохраняет ли update старый record при ошибке подготовки новой записи?
+- Различаются ли not-found, duplicate, corrupt и unknown-version errors через
+  `errors.Is`/`errors.As`?
+- Не зависит ли list от порядка `os.ReadDir`?
+- Не протекают ли storage DTO и JSON tags в domain API?
+
+### Результат
+
+Промежуточный результат от 2026-12-22. В `Create` и `Get` подключены отдельные
+DTO схемы 2 и ручное преобразование вложенных полей. Тесты сверяют JSON
+с независимым образцом, проверяют цикл записи и чтения, диагностику ошибок,
+отсутствующую запись, неверный ID, повреждённые данные и версии 1 и 99.
+`go test ./... -count=1`, `go vet ./...` и `go build -o /dev/null ./cmd/cocker` прошли.
+Task 2 остаётся открытой до завершения остальных операций и ревью.

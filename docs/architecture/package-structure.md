@@ -29,11 +29,13 @@ cmd/
 internal/
     cli/
     app/
+        storage/
     domain/
     config/
     runtime/
         process/
     storage/
+        file/
     platform/
         linux/
             process/
@@ -143,7 +145,13 @@ Runtime зависит от abstractions platform и не должен разм�
 
 Пакет не импортирует `os/exec`, `syscall` или Linux-specific APIs.
 
-## `internal/storage`
+## `internal/app/storage`
+
+Потребитель определяет контракт [ContainerRepository](../../internal/app/storage/storage.go).
+Он описывает операции приложения над `domain.ContainerRecord`. Отдельные use cases
+могут принимать более узкие интерфейсы по мере появления конкретных потребностей.
+
+## `internal/storage/file`
 
 Содержит repository implementation:
 
@@ -153,7 +161,10 @@ Runtime зависит от abstractions platform и не должен разм�
 - list/get/update/delete;
 - schema versioning.
 
-Storage не должен импортировать Linux platform packages.
+Файловый адаптер задаёт режимы создания каталогов и файлов согласно
+[ADR-0005](../adr/0005-runtime-state-directory.md). Для реализации интерфейса
+в Go достаточно совпадения методов. Адаптеру не нужны импорты `internal/app/storage`
+и Linux platform packages.
 
 ## `internal/platform/linux`
 
@@ -246,16 +257,8 @@ type Runtime interface {
 }
 ```
 
-```go
-type ContainerRepository interface {
-	Create(ctx context.Context, record domain.ContainerRecord) error
-	Get(ctx context.Context, id domain.ContainerID) (domain.ContainerRecord, error)
-	List(ctx context.Context) ([]domain.ContainerRecord, error)
-	Update(ctx context.Context, record domain.ContainerRecord) error
-}
-```
-
-Не нужно создавать интерфейсы для каждой маленькой структуры или функции. На первом этапе конкретная JSON storage implementation может быть единственной, а интерфейс появится там, где он улучшает тестирование use case.
+Для хранилища действует [контракт приложения](metadata-storage.md#контракт-репозитория).
+В тестах use cases его можно реализовать в памяти.
 
 ## Error boundaries
 

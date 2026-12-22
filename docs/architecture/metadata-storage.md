@@ -11,7 +11,7 @@
 
 ## Назначение
 
-Документ разделяет желаемую конфигурацию контейнера, фактическую metadata и lifecycle state, а также определяет предварительный контракт storage repository.
+Документ разделяет желаемую конфигурацию контейнера, фактическую metadata и lifecycle state, а также описывает контракт хранилища.
 
 ## Три модели данных
 
@@ -34,7 +34,7 @@
 
 ```go
 type ContainerMetadata struct {
-	ID            string
+	ID            ContainerID
 	Spec          ContainerSpec
 	HostPID       int
 	CgroupPath    string
@@ -73,7 +73,7 @@ State отвечает на вопрос: что с контейнером пр�
 
 Repository — интерфейс доступа к постоянным данным, скрывающий способ хранения.
 
-Application layer вызывает `Create`, `Get`, `UpdateState` и `List`, но не знает, находятся ли данные в JSON-файлах, SQLite или database service.
+Application layer вызывает `Create`, `Get`, `Update`, `List` и `Delete` без привязки к формату хранения.
 
 Это полезно для проекта по двум причинам:
 
@@ -82,24 +82,27 @@ Application layer вызывает `Create`, `Get`, `UpdateState` и `List`, н�
 
 Repository не должен скрывать Linux runtime resources. Он хранит их описание и результаты управления ими, но не заменяет cgroup или process manager.
 
-## Предварительный интерфейс
+## Контракт репозитория
+
+Интерфейс объявлен на стороне потребителя в [internal/app/storage](../../internal/app/storage/storage.go).
+Доменный [ContainerRecord](../../internal/domain/record.go) объединяет metadata и состояние.
+`Create` принимает их вместе, чтобы сохранить начальное состояние в первой записи.
 
 ```go
 type ContainerRepository interface {
-	Create(ctx context.Context, metadata ContainerMetadata) error
-	Get(ctx context.Context, id ContainerID) (ContainerRecord, error)
-	List(ctx context.Context) ([]ContainerRecord, error)
-	Update(ctx context.Context, record ContainerRecord) error
-	Delete(ctx context.Context, id ContainerID) error
-}
-
-type ContainerRecord struct {
-	Metadata ContainerMetadata
-	State    ContainerState
+	Create(ctx context.Context, record domain.ContainerRecord) error
+	Get(ctx context.Context, id domain.ContainerID) (domain.ContainerRecord, error)
+	List(ctx context.Context) ([]domain.ContainerRecord, error)
+	Update(ctx context.Context, record domain.ContainerRecord) error
+	Delete(ctx context.Context, id domain.ContainerID) error
 }
 ```
 
-Точный интерфейс может быть уменьшен, если application use cases покажут, что `Update` слишком широкий. Предпочтительно не добавлять методы «на всякий случай».
+Ошибки из `internal/domain/errors` различаются через `errors.Is`. Для неверного ID
+используется `ErrInvalidID`, для отсутствующей и существующей при создании записи —
+`ErrNotFound` и `ErrAlreadyExists`. Повреждённые данные дают `ErrCorruptRecord`,
+неподдерживаемая версия — `ErrUnknownSchema`. Обёртка `StorageError` добавляет
+контекст операции и предоставляет причину через `Unwrap`.
 
 ## Файловая структура
 
@@ -115,7 +118,11 @@ type ContainerRecord struct {
 
 `record.json` содержит metadata и state. Отдельные файлы можно добавить позже, если concurrent update или recovery потребуют разделения.
 
-Каталог контейнера создаётся только после validation `ContainerID`. ID не может содержать `/`, `..` или platform-specific path separators.
+`domain.NewContainerID` проверяет строку по шаблону `^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`.
+Значение можно создать прямым приведением типа в обход конструктора, поэтому
+файловый адаптер вызывает `id.Validate()` перед построением пути.
+Точки внутри ID допустимы, например `web..01`. Отдельные компоненты `.` и `..` запрещены.
+Режимы доступа определены в [ADR-0005](../adr/0005-runtime-state-directory.md).
 
 ## Запись record
 
@@ -136,13 +143,23 @@ Record должен иметь schema version:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "metadata": {},
   "state": {}
 }
 ```
 
-При изменении структуры storage увеличиваем version или добавляем migration. Неизвестная версия не должна молча интерпретироваться как текущая.
+Пример показывает только оболочку. В версии 2 имена всех полей задаются
+явными JSON-тегами в [DTO записи](../../internal/storage/file/record_envelope.go)
+и [DTO конфигурации](../../internal/storage/file/spec_dto.go). Файловый адаптер
+[вручную преобразует](../../internal/storage/file/mapping.go) данные в обе стороны.
+Переименование поля Go в домене требует обновить преобразование и сохраняет
+прежнее имя в JSON. Состав и имена ключей проверяет `TestRepositoryRecordSchema`.
+
+Версия 1 использовала имена Go-полей внутри `metadata` и `state`.
+Чтение сначала проверяет версию. Версия 1 и другие неподдерживаемые версии
+дают `ErrUnknownSchema` без изменения файла. Автоматической миграции нет.
+Отсутствующая или некорректно заданная версия даёт `ErrCorruptRecord`.
 
 ## Concurrency
 
@@ -190,7 +207,8 @@ startup failure:     failed
 
 ### `list`
 
-Repository перечисляет директории `containers`, пытается прочитать каждый record и возвращает отсортированный результат. Порядок должен быть определён, например по `CreatedAt`, а не зависеть от порядка filesystem enumeration.
+По [проекту Change 003](../changes/003-metadata-lifecycle/design.md) `List` должен
+читать записи из каталогов контейнеров и сортировать результат по ID.
 
 Повреждённая запись не должна молча исчезать из списка. Она представляется как diagnostic entry или приводит к явной ошибке согласно CLI specification.
 
@@ -219,7 +237,6 @@ Repository перечисляет директории `containers`, пытае�
 
 ## Открытые вопросы
 
-- хранить ли `ContainerSpec` внутри record полностью или только ссылку на config;
 - нужен ли отдельный history переходов состояний;
 - должна ли metadata хранить host PID после `stopped`;
 - какая policy для corrupted record в `list`;

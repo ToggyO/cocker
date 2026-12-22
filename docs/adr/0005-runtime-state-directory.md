@@ -45,8 +45,7 @@ cocker --state-dir /custom/path run ...
 /var/lib/cocker/
     containers/
         <container-id>/
-            metadata.json
-            state.json
+            record.json
             logs/
                 stdout.log
                 stderr.log
@@ -55,7 +54,8 @@ cocker --state-dir /custom/path run ...
                 cgroup-path
 ```
 
-Точные имена файлов могут измениться при разработке storage package, но container ID должен оставаться основным ключом изоляции данных.
+`record.json` объединяет metadata и lifecycle state, чтобы их можно было
+заменить одной атомарной операцией. Ключом изоляции данных служит container ID.
 
 ## Разделение постоянного и временного состояния
 
@@ -69,12 +69,22 @@ Mount points, pipes, sockets и другие объекты, существую�
 
 Для MVP, работающего от root:
 
-- `/var/lib/cocker` создаётся с владельцем и группой, выбранными deployment policy;
-- metadata не должна быть доступна произвольным пользователям на запись;
+- `/var/lib/cocker`, `containers` и каталог каждого контейнера создаются с
+  mode `0700`;
+- `record.json` создаётся с mode `0600`;
+- владельцем state directory и записей является пользователь, от имени
+  которого работает runtime; для MVP это root;
+- metadata не должна быть доступна произвольным пользователям на чтение или
+  запись;
 - logs могут содержать данные процесса и должны иметь ограниченные permissions;
 - storage package не должен следовать за symlink за пределы state directory без явного решения.
 
-Конкретные mode bits и ownership будут зафиксированы в security design.
+Указанные mode являются верхней границей прав до применения `umask`. Групповой
+доступ (`0750` для каталогов и `0640` для файлов) не входит в MVP и потребует
+отдельного deployment/security решения.
+
+Конкретные mode bits зафиксированы ниже; расширение группового доступа требует
+отдельного security/deployment решения.
 
 ## Атомарность записи
 
@@ -91,7 +101,7 @@ Mount points, pipes, sockets и другие объекты, существую�
 
 ## Обнаружение повреждённого состояния
 
-Если `metadata.json` или `state.json` отсутствует либо не разбирается:
+Если в каталоге контейнера отсутствует `record.json` или его не удаётся разобрать:
 
 - `cocker list` не должен молча игнорировать каталог;
 - пользователь получает диагностическую запись с container ID;
@@ -160,6 +170,15 @@ Storage package должен:
 5. Уметь перечислять контейнеры без зависимости от порядка файловой системы.
 6. Возвращать различимые ошибки для missing, corrupt и permission denied state.
 7. Иметь unit tests на временном каталоге.
+
+При создании файловой структуры storage package использует следующие mode:
+
+```text
+state-dir:             0700
+state-dir/containers:  0700
+containers/<id>:       0700
+record.json:           0600
+```
 
 ## Связанные документы
 

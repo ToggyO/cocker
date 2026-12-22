@@ -21,7 +21,13 @@
 - Реальная process структура уточнена: contract находится в `internal/runtime/process`, Linux implementation — в `internal/platform/linux/process/runner_linux.go`, composition root — в `cmd/cocker/main.go`.
 - Change 002 влит в develop (`3b50518`). [Результаты задач и milestone review](changes/002-container-config/tasks.md).
 - Активный блок — [Change 003 — Metadata and Lifecycle Domain](changes/003-metadata-lifecycle/tasks.md).
-- Task 1 — completed на ветке `feature/change-003/task-1`. Приняты доменные типы, переходы и тесты. Все замечания закрыты. Тесты, vet, сборка, gofmt и diff check прошли.
+- Task 1 завершена и влита в develop через PR #5 (`20dbd23`). Приняты доменные типы, переходы и тесты.
+- Task 2 — File metadata repository в работе на `feature/change-003/task-2`, последний коммит кода `6e185f9`. Подготовлены [proposal](changes/003-metadata-lifecycle/proposal.md) и [design](changes/003-metadata-lifecycle/design.md).
+- Добавлены `ContainerID.Validate` и ошибки. В `internal/storage/file` начаты `NewRepository`, `Create`, `Get` и тесты создания. При сравнении времени после JSON используется `time.Time.Equal`.
+- Согласовано и перенесено в рабочем дереве после `6e185f9` — контракт `ContainerRepository` принадлежит потребителю в `internal/app/storage`, константы прав доступа принадлежат адаптеру `internal/storage/file`. См. [структуру пакетов](architecture/package-structure.md).
+- По [ADR-0005](adr/0005-runtime-state-directory.md) каталоги создаются с `0700`, `record.json` с `0600` до применения `umask`. Путь записи — `<state-dir>/containers/<id>/record.json`.
+- Согласованы отдельные DTO всех вложенных типов и ручное преобразование в файловом адаптере. Схема 2 использует snake_case. Старые файлы версии 1 возвращают `ErrUnknownSchema`, миграции нет.
+- 2026-12-22 исправлены путь `Get` и тесты ошибок. Проверены JSON на диске и цикл `Create → Get`. Тесты всех пакетов, vet и сборка прошли.
 - Формат сопровождения зафиксирован: по умолчанию давать сигнатуры, цели, стартовые детали, assertions и команды проверки без полного листинга кода.
 - После завершения каждого связанного блока задач требуется отдельное большое milestone review до начала следующего блока.
 - Границы блоков определяет агент до реализации и явно фиксирует цель, задачи, критерий завершения, исключения и проверки.
@@ -41,9 +47,11 @@
 
 ## Next step
 
-Перед коммитом Task 1 обновить индекс Git. Затем оформить proposal и design
-Change 003 и согласовать оставшиеся задачи. Milestone review всего блока
-ещё не проводилось.
+Продолжить Task 2 с ревью `Create` и `Get`. Проверить повторное открытие
+хранилища — сейчас `NewRepository` возвращает `ErrAlreadyExists`, если
+каталог `containers` уже существует. Проверить защиту путей от symlink.
+Далее остаются атомарная запись, очистка при сбое, `Update`, `List` и `Delete`.
+Итоговое milestone review Change 003 ещё не проводилось.
 
 ## Отложенные вопросы Change 002
 

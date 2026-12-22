@@ -6,7 +6,7 @@ import (
 
 // ContainerMetadata describes a container's identity, configuration, resources, and lifecycle timestamps.
 type ContainerMetadata struct {
-	ID            string
+	ID            ContainerID
 	Spec          ContainerSpec
 	HostPID       int
 	CgroupPath    string

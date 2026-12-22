@@ -124,7 +124,9 @@ Coordinator должен работать через интерфейсы отд
 
 ### Storage
 
-Хранит metadata и состояние контейнеров. Начальная реализация может использовать JSON-файлы в локальном каталоге, но application layer должен зависеть от repository interface.
+Приложение определяет `ContainerRepository` в `internal/app/storage`.
+Файловый адаптер в `internal/storage/file` хранит metadata и состояние контейнера
+в одном `record.json`. Подробнее см. [контракт репозитория](metadata-storage.md#контракт-репозитория).
 
 Storage не отвечает за состояние Linux kernel resources. Оно хранит описание и результаты управления ими.
 
@@ -162,7 +164,8 @@ docs/
 cli -> app -> domain
          │
          ├── runtime interfaces -> Linux runtime
-         └── storage interfaces -> file storage
+         └── app/storage -> domain
+storage/file -> domain
 ```
 
 Правила зависимостей:
